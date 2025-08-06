@@ -21,25 +21,12 @@ from torch_geometric.loader import DataLoader
 from torch_geometric.nn import AttentiveFP
 
 import time
-import questionary
-from questionary import Style
 
 RDLogger.DisableLog('rdApp.*')   
 RDLogger.DisableLog('rdkit.*')
 
 device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
 
-dataset_list = [
-    "ADRA1A",
-    "ALOX5AP",
-    "ATR",
-    "DPP4",
-    "JAK1",
-    "JAK2",
-    "KOR",
-    "MUSC1",
-    "MUSC2",
-]
 
 fingerprint_list = [
     "ECFP4",
@@ -76,10 +63,7 @@ def load_molecule_dataset(file_path, dataset_name):
     for i, mol in tqdm(enumerate(data)):
         try:
             smiles = Chem.MolToSmiles(mol)
-            if dataset_name in ["ADRA1A", "ALOX5AP", "ATR", "JAK1", "KOR", "MUSC1", "MUSC2"]:
-                target = np.log(float(mol.GetProp("Ki (nM)").replace(">", "").replace("<", "")))
-            elif dataset_name in ["DPP4","JAK2"]:
-                target = float(mol.GetProp("target").replace(">", "").replace("<", ""))
+            target = np.log(float(mol.GetProp("Ki (nM)").replace(">", "").replace("<", "")))
 
         except Exception as e:
             smiles = 'invalid'
@@ -109,18 +93,6 @@ def save_molecule_dataset_as_csv(df, nameDataset):
         
     df.to_csv(f'data/datasetCSV/{nameDataset}.csv', index=False)
 
-
-def join_datasets_in_single_one(folder_path):
-    datasets = [
-        f for f in glob.glob(os.path.join(folder_path, "*.csv"))
-        if "GeneralDataset" not in os.path.basename(f)
-    ]
-
-    final_df = pd.concat((pd.read_csv(f) for f in datasets), ignore_index=True)
-    save_path = os.path.join(folder_path, "GeneralDataset.csv")
-    final_df.to_csv(save_path, index=False)
-    print(f"Dataset GeneralDataset with all datasets in one saved as CSV at {save_path} .")
-    print(f"This dataset consist of {final_df.shape[0]} molecular examples, where {final_df['smiles'].nunique()} samples (obviously all) are unique (some molecule samples appears in different datasets)")
 
 def exploratory_analysis_histogram_target(dataset,namesDataset):
 
@@ -160,41 +132,6 @@ def exploratory_analysis_histogram_target(dataset,namesDataset):
         plt.title(f"Histogram of target feature for the {namesDataset} dataset")
         plt.savefig(f"figures/{namesDataset}/TargetFeatureHistogram_{namesDataset}")
         plt.close()
-
-custom_style = Style([
-    ('instruction', 'fg:#ffffff bold'),    # Texto de la pregunta
-    ('pointer', 'fg:#34eb9b bold'),        # Puntero (»)
-    ('highlighted', 'fg:#34eb9b bold'),    # Opción resaltada
-    ('separator', 'fg:#cc5454'),           # Separador
-])
-
-menu_options = [
-    {"name": "General Dataset (All datasets together)", "value": 1},
-    {"name": "General Dataset and indepently for each specific dataset", "value": 2},
-    {"name": "For all dataset indepently", "value": 3},
-    {"name": "ADRA1A", "value": 4},
-    {"name": "ALOX5AP", "value": 5},
-    {"name": "ATR", "value": 6},
-    {"name": "DPP4", "value": 7},
-    {"name": "JAK1", "value": 8},
-    {"name": "JAK2", "value": 9},
-    {"name": "KOR", "value": 10},
-    {"name": "MUSC1", "value": 11},
-    {"name": "MUSC2", "value": 112},
-    
-]
-
-def show_menu():
-    choice = questionary.select(
-        "\n ",
-        choices=menu_options,
-        style=custom_style,
-        qmark="",
-        pointer="→",
-        instruction="For which dataset do you want to reproduce experiments? Please, click enter to select :) \n",
-        use_indicator=True
-    ).ask()
-    return choice
 
 
 def compute_molecule_graphECT_from_smiles(dfDataset):
@@ -270,23 +207,11 @@ def run_ect_method(dfDataset, nameDataset):
 
 def run_ect_plus_fingerprint_method(dfDataset, nameDataset,fingerprintName):
     print(f"\nMethod: ECT+Fingerprint")
-    if nameDataset == "AllDataset":
-        dfsFingerprint=[]
-        for name in dataset_list:
-            dfF = pd.read_pickle(f"data/features/{name}/{name}_{fingerprintName}.pkl")
-            dfF = dfF.drop_duplicates(subset=['smiles'], keep='first')
-            dfF = dfF.drop("target", axis=1)
-            dfF["dataset"]=name
-            dfsFingerprint.append(dfF)
-        dfFTotal = pd.concat(dfsFingerprint,ignore_index=True)
-        dfFinal = pd.merge(dfDataset, dfFTotal, how="left", on=["smiles","dataset"])
-        dfFinal = dfFinal.dropna(ignore_index=True)
 
-    elif nameDataset in dataset_list: 
-        dfFingerprint = pd.read_pickle(f"data/features/{nameDataset}/{nameDataset}_{fingerprintName}.pkl")
-        dfFingerprint = dfFingerprint.drop_duplicates(subset=['smiles'], keep='first')
-        dfFingerprint = dfFingerprint.drop("target", axis=1)
-        dfFinal = pd.merge(dfDataset, dfFingerprint, how="left", on="smiles")
+    dfFingerprint = pd.read_pickle(f"data/features/{nameDataset}_{fingerprintName}.pkl")
+    dfFingerprint = dfFingerprint.drop_duplicates(subset=['smiles'], keep='first')
+    dfFingerprint = dfFingerprint.drop("target", axis=1)
+    dfFinal = pd.merge(dfDataset, dfFingerprint, how="left", on="smiles")
 
     graph_list = compute_molecule_graphECT_from_smiles(dfFinal)
     indices = np.arange(3,dfFinal.shape[1],1)
@@ -333,30 +258,16 @@ def run_ect_plus_fingerprint_method(dfDataset, nameDataset,fingerprintName):
 
 def run_fingerprint_method(dfDataset, nameDataset, nameFingerprint):
     print(f"\nMethod: Fingerprint {nameFingerprint}")
-    if nameDataset == "AllDataset":
-        dfsFingerprint=[]
-        for name in dataset_list:
-            dfF = pd.read_pickle(f"data/features/{name}/{name}_{nameFingerprint}.pkl")
-            dfF = dfF.drop_duplicates(subset=['smiles'], keep='first')
-            dfF = dfF.drop("target", axis=1)
-            dfF["dataset"]=name
-            dfsFingerprint.append(dfF)
-        dfFTotal = pd.concat(dfsFingerprint,ignore_index=True)
-        df = pd.merge(dfDataset, dfFTotal, how="left", on=["smiles","dataset"])
-        df = df.dropna(ignore_index=True)
-        indices = np.arange(3,df.shape[1],1)
-        X = df.iloc[:,indices].values
-        y = df["target"].values
 
-    elif nameDataset in dataset_list: 
-        fingerprint_path = f"data/features/{nameDataset}"
-        dfFingerprint = pd.read_pickle(os.path.join(fingerprint_path,f"{nameDataset}_{nameFingerprint}.pkl"))
-        dfFingerprint = dfFingerprint.drop_duplicates(subset=['smiles'], keep='first')
-        dfFingerprint = dfFingerprint.drop("target", axis=1)
-        df = pd.merge(dfDataset, dfFingerprint, how="left", on="smiles")
-        indices = np.arange(3,df.shape[1],1)
-        X = df.iloc[:,indices].values
-        y = df["target"].values
+    
+    fingerprint_path = f"data/features"
+    dfFingerprint = pd.read_pickle(os.path.join(fingerprint_path,f"{nameDataset}_{nameFingerprint}.pkl"))
+    dfFingerprint = dfFingerprint.drop_duplicates(subset=['smiles'], keep='first')
+    dfFingerprint = dfFingerprint.drop("target", axis=1)
+    df = pd.merge(dfDataset, dfFingerprint, how="left", on="smiles")
+    indices = np.arange(3,df.shape[1],1)
+    X = df.iloc[:,indices].values
+    y = df["target"].values
 
     xgb_model = xgb.XGBRegressor(
         objective='reg:squarederror',
@@ -390,28 +301,14 @@ def run_fingerprint_method(dfDataset, nameDataset, nameFingerprint):
 def run_descriptor_method(dfDataset, nameDataset, descriptor):
     print(f"\n Method: Descriptor {descriptor}")
 
-    if nameDataset == "AllDataset":
-        dfsDescriptor=[]
-        for name in dataset_list:
-            dfD = pd.read_pickle(f"data/features/{name}/{name}_{descriptor}.pkl")
-            dfD = dfD.drop_duplicates(subset=['smiles'], keep='first')
-            dfD = dfD.drop("target", axis=1)
-            dfD["dataset"]=name
-            dfsDescriptor.append(dfD)
-        dfDTotal = pd.concat(dfsDescriptor,ignore_index=True)
-        df = pd.merge(dfDataset, dfDTotal, how="left", on=["smiles","dataset"])
-        indices = np.arange(3,df.shape[1],1)
-        X = df.iloc[:,indices].values
-        y = df["target"].values
-    elif nameDataset in dataset_list:
-        descriptor_path = f"data/features/{nameDataset}"
-        dfDescriptor = pd.read_pickle(os.path.join(descriptor_path,f"{nameDataset}_{descriptor}.pkl"))
-        dfDescriptor = dfDescriptor.drop_duplicates(subset=['smiles'], keep='first')
-        dfDescriptor = dfDescriptor.drop("target", axis=1)
-        df = pd.merge(dfDataset, dfDescriptor, how="left", on="smiles")
-        indices = np.arange(3,df.shape[1],1)
-        X = df.iloc[:,indices].values
-        y = df["target"].values
+    descriptor_path = f"data/features"
+    dfDescriptor = pd.read_pickle(os.path.join(descriptor_path,f"{nameDataset}_{descriptor}.pkl"))
+    dfDescriptor = dfDescriptor.drop_duplicates(subset=['smiles'], keep='first')
+    dfDescriptor = dfDescriptor.drop("target", axis=1)
+    df = pd.merge(dfDataset, dfDescriptor, how="left", on="smiles")
+    indices = np.arange(3,df.shape[1],1)
+    X = df.iloc[:,indices].values
+    y = df["target"].values
 
     xgb_model = xgb.XGBRegressor(
         objective='reg:squarederror',
@@ -534,71 +431,10 @@ def run_single_dataset_pipeline(datasetName):
     print("\nDone for all GNNs methods")
     print(f"Experiments done for {datasetName} dataset. Results can be found at results/{datasetName}/. If you want to visualize the results of different methods, please run comparison.py script.")
 
-def run_all_dataset_pipeline():
-    for name in dataset_list:
-        print("\n-- Dataset: ", name, " --")
-        file_path = f"data/datasetRaw/{name}.sdf"
-        df = load_molecule_dataset(file_path, name)
-        df = remove_duplicates_and_nans(df)
-        save_molecule_dataset_as_csv(df, name)
-        print(f"Dataset {name} saved as CSV at data/datasetCSV/{name}.csv .")
-
-    print(" \n-- Dataset Global: --")
-    
-    folder_path = "data/datasetCSV"
-    join_datasets_in_single_one(folder_path)
-
-    DatasetGeneralPath=os.path.join(folder_path, "GeneralDataset.csv")
-    dfGeneral = pd.read_csv(DatasetGeneralPath)
-    print("\n--Performing a brief exploratory analysis, figures saved in folder figures/AllDataset/")
-    exploratory_analysis_histogram_target(dfGeneral, dataset_list)
-
-    run_ect_method(dfGeneral, "AllDataset")
-
-    run_ect_plus_fingerprint_method(dfGeneral, "AllDataset", "Avalon")
-
-    for enum, fingerprint in enumerate(fingerprint_list):
-        run_fingerprint_method(dfGeneral, "AllDataset", fingerprint)
-    print("\nDone for all fingerprint methods")
-
-    for enum, descriptor in enumerate(descriptor_list):
-        run_descriptor_method(dfGeneral, "AllDataset", descriptor)
-    print("\nDone for all descriptor methods")
-
-    graph_list = compute_graph_from_smiles(dfGeneral)
-    for enum, gnn in enumerate(gnns_list):
-        run_gnn_method(graph_list, "AllDataset", gnn)
-    print("\nDone for all GNNs methods")
-    print(f"Experiments done for all datasets together. Results can be found at results/AllDataset/. If you want to visualize the results of different methods, please run comparison.py script.")   
-
-
 def main():
-    try:
-        choice = show_menu()
-    except Exception as e:
-        print(f"\n    [X] Error inesperado: {e}\n")
-    
-
-    if choice == 1:
-        run_all_dataset_pipeline()
-
-
-    elif choice == 2:
-        run_all_dataset_pipeline()
-        for dataset in dataset_list:
-            run_single_dataset_pipeline(dataset)
-
-    elif choice == 3:
-        for dataset in dataset_list:
-            print(f"\nRunning full pipeline for dataset: {dataset}")
-            run_single_dataset_pipeline(dataset)
-
-
-    elif choice > 3:
-        value = choice - 4
-        SelectedDataset = dataset_list[value]
-        print(f"Running full pipeline for dataset: {SelectedDataset}")
-        run_single_dataset_pipeline(SelectedDataset)
+    nameDataset = "ADRA1A"
+    print(f"Running full pipeline for dataset: {nameDataset}")
+    run_single_dataset_pipeline(nameDataset)
 
 if __name__ == "__main__":
     main()
